@@ -11,10 +11,12 @@ import winterTall from '../assets/forest-winter-lights-mobile-preview.webp?inlin
 const seasons = [
   { id: 'spring', label: '春', stem: 'station', wide: springWide, tall: springTall },
   { id: 'summer', label: '夏', stem: 'station-summer', wide: summerWide, tall: summerTall },
-  { id: 'autumn', label: '秋', stem: 'station-autumn', wide: autumnWide, tall: autumnTall },
+  { id: 'autumn', label: '秋', stem: 'station-autumn', wide: autumnWide, tall: autumnTall, version: 'cherry' },
   { id: 'winter', label: '冬', stem: 'station-winter-lights', wide: winterWide, tall: winterTall },
 ];
-const stationImages = Object.fromEntries(seasons.map(({ id, stem }) => [id, stem]));
+const stationImages = Object.fromEntries(seasons.map(({ id, stem, version }) =>
+  [id, `${stem}{size}.webp${version ? '?v=' + version : ''}`]
+));
 const previewRules = (size: 'wide' | 'tall') => seasons.map(season => {
   const selector = season.id === 'spring' ? ':root' : `:root[data-station-season="${season.id}"]`;
   return `${selector} { --station-preview: url("${season[size]}"); }`;
@@ -37,11 +39,11 @@ const previews = `${previewRules('wide')} @media (max-width: 800px) { ${previewR
         preload.as = 'image';
         preload.fetchPriority = 'high';
         const mobile = matchMedia('(max-width: 800px)').matches ? '-mobile' : '';
-        preload.href = '/assets/forest-station/' + stationImages[season] + mobile + '.webp';
+        preload.href = '/assets/forest-station/' + stationImages[season].replace('{size}', mobile);
         document.head.append(preload);
       })();
     </script>
-    <link rel="stylesheet" href="/assets/forest-station/style.css?v=station-posters">
+    <link rel="stylesheet" href="/assets/forest-station/style.css?v=cherry-leaves">
   </head>
 <body><div class="scene" id="scene"><div class="background" aria-hidden="true"><div class="background-photos"></div></div><div class="light" aria-hidden="true"></div><div class="petals" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><header class="header"><nav class="nav" aria-label="主导航"><a href="/blog/">BLOG</a><a href="/dnd/">DND</a></nav></header><main aria-label="樱花站台"><h1 class="sr-only">樱花站台</h1><section class="station-sign" aria-label="站牌与广告" aria-roledescription="轮播" tabindex="0" data-active="stations">
 <div class="sign-panel destinations map-panel" data-screen="stations" aria-label="虚构巴士线路图"><button class="map-trigger" type="button" aria-label="放大查看虚构巴士线路图"><img src="/assets/forest-station/route-map.svg" alt="世界巴士线路图：虚构的樱花线、鸢尾线和星湖线在云端总站交会。"><span class="map-zoom" aria-hidden="true">⌕</span></button></div>
@@ -50,9 +52,9 @@ const previews = `${previewRules('wide')} @media (max-width: 800px) { ${previewR
 <nav class="sign-nav" aria-label="切换站牌与广告"><button class="sign-prev" type="button" aria-label="上一页">‹</button><div class="sign-dots" aria-hidden="true"><span data-page="stations" aria-current="true"></span><span data-page="soda"></span><span data-page="post"></span></div><button class="sign-next" type="button" aria-label="下一页">›</button></nav>
 </section><div class="road-layer" aria-hidden="true"><div class="vehicle" id="vehicle" hidden><img class="vehicle-image" id="vehicle-image" alt="" decoding="async"><span class="wheel" id="wheel-1"></span><span class="wheel" id="wheel-2"></span></div></div></main><dialog class="route-dialog" aria-label="虚构巴士线路图"><button class="route-close" type="button" aria-label="关闭线路图">×</button><img src="/assets/forest-station/route-map.svg" alt="世界巴士线路图：虚构的樱花线、鸢尾线和星湖线在云端总站交会。"></dialog><div class="season-control" hidden>
   <div class="season-options" role="group" aria-label="站台季节">
-    {seasons.map(({ id, label, stem }) =>
-      <button type="button" data-season-choice={id} data-station-image={stem} aria-pressed={id === 'spring'} aria-label={label + '景'}>{label}</button>
+    {seasons.map(({ id, label }) =>
+      <button type="button" data-season-choice={id} data-station-image={stationImages[id]} aria-pressed={id === 'spring'} aria-label={label + '景'}>{label}</button>
     )}
   </div>
   <span class="station-status" role="status"></span>
-</div><footer><label class="speed-control" for="speed"><span>车速</span><input id="speed" type="range" min="0.5" max="3" step="0.1" value="1.6" aria-valuetext="1.6 倍"><output id="speed-value" for="speed">1.6×</output></label><button id="next" type="button" disabled>下一辆车</button><button id="motion" type="button" aria-pressed="false">暂停动画</button></footer></div><script is:inline defer src="/assets/forest-station/scene.js?v=station-posters"></script></body></html>
+</div><footer><label class="speed-control" for="speed"><span>车速</span><input id="speed" type="range" min="0.5" max="3" step="0.1" value="1.6" aria-valuetext="1.6 倍"><output id="speed-value" for="speed">1.6×</output></label><button id="next" type="button" disabled>下一辆车</button><button id="motion" type="button" aria-pressed="false">暂停动画</button></footer></div><script is:inline defer src="/assets/forest-station/scene.js?v=cherry-leaves"></script></body></html>
