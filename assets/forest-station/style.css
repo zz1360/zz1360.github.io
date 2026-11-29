@@ -197,10 +197,15 @@
 :root[data-station-season="summer"] .petals i:nth-child(n + 4) { display: none; }
 :root[data-station-season="autumn"] .petals i {
   --leaf-color: #d68b45;
-  width: 9px;
-  height: 9px;
+  width: 11px;
+  height: 8px;
   border-radius: 0;
   background: var(--leaf-color);
-  clip-path: polygon(50% 0, 61% 33%, 92% 16%, 81% 51%, 100% 55%, 64% 77%, 60% 100%, 49% 77%, 7% 69%, 22% 52%, 3% 26%, 38% 37%);
+  clip-path: polygon(
+    10% 82%, 11% 64%, 20% 49%, 18% 44%, 32% 31%, 30% 26%,
+    45% 17%, 44% 13%, 61% 9%, 62% 5%, 79% 6%, 100% 0,
+    94% 26%, 95% 32%, 87% 44%, 89% 49%, 79% 60%, 80% 65%,
+    65% 75%, 67% 79%, 51% 85%, 50% 90%, 33% 93%, 17% 91%, 0 100%
+  );
 }
 :root[data-station-season="autumn"] .petals i:nth-child(even) { --leaf-color: #b95036; }

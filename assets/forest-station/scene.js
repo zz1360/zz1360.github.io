@@ -68,7 +68,7 @@
     pendingSeason = season !== activeSeason;
     status.textContent = pendingSeason ? '正在加载场景…' : '';
     updateSeasonControls();
-    const filename = stationImages.get(season) + (mobile.matches ? '-mobile' : '') + '.webp';
+    const filename = stationImages.get(season).replace('{size}', mobile.matches ? '-mobile' : '');
     const decoded = await prepareImage(filename, 'high');
     if (request !== sceneRequest) return;
 
