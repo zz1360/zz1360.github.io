@@ -67,6 +67,48 @@ const chrome = '/Users/zhangzhuang/Library/Caches/ms-playwright/chromium-1228/ch
     await page.locator('.map-trigger').tap();
     assert.equal(await page.locator('.route-dialog').evaluate(dialog => dialog.open), true);
     await page.close();
+    const motionCases = await browser.newPage({ reducedMotion: 'reduce' });
+    const vehicleRequests = [];
+    motionCases.on('request', request => {
+      if (/(?:-layered\.png|window-(?:red|blue|bus)\.svg|bus-glass\.svg)$/.test(request.url())) {
+        vehicleRequests.push(request.url());
+      }
+    });
+    const motion = motionCases.locator('#motion');
+    const vehicle = motionCases.locator('#vehicle');
+    const next = motionCases.locator('#next');
+    await motionCases.goto(origin + '/', { waitUntil: 'networkidle' });
+    await motionCases.locator('.background-photo').waitFor();
+    assert.equal(await motion.getAttribute('aria-pressed'), 'true');
+    assert(await vehicle.isHidden());
+    assert(await next.isDisabled());
+    assert.deepEqual(vehicleRequests, [], 'reduced motion should not fetch vehicles before play');
+
+    await motion.click();
+    await vehicle.waitFor();
+    assert(vehicleRequests.some(url => url.endsWith('red-layered.png')));
+    assert.equal(await motion.getAttribute('aria-pressed'), 'false');
+    await motion.click();
+    const stoppedTransform = await vehicle.evaluate(el => el.style.transform);
+    for (const preference of ['no-preference', 'reduce', 'no-preference']) {
+      await motionCases.evaluate(() => {
+        window.motionChange = new Promise(resolve => {
+          matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', () => resolve(), { once: true });
+        });
+      });
+      await motionCases.emulateMedia({ reducedMotion: preference });
+      await motionCases.evaluate(() => window.motionChange);
+      assert.equal(await motion.getAttribute('aria-pressed'), 'true', 'OS change must not override manual pause');
+      assert(await next.isDisabled());
+      assert.equal(await vehicle.evaluate(el => el.style.transform), stoppedTransform);
+    }
+    await motion.click();
+    await motionCases.waitForFunction(value => document.querySelector('#vehicle').style.transform !== value, stoppedTransform);
+    await motionCases.emulateMedia({ reducedMotion: 'reduce' });
+    await motionCases.waitForFunction(() => document.querySelector('#motion').getAttribute('aria-pressed') === 'true');
+    assert(await next.isDisabled());
+    await motionCases.close();
+
     for (const url of ['/blog/', '/dnd/', '/assets/forest-station/station.webp']) {
       const response = await browser.newPage().then(async p => { const r = await p.goto(origin + url); await p.close(); return r.status(); });
       assert.equal(response, 200, url);
