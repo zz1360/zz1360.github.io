@@ -82,7 +82,7 @@
         photoLayer.replaceChildren(...(previous ? [previous, decoded] : [decoded]));
         showingPhoto = decoded;
         const removePrevious = () => { if (previous !== showingPhoto) previous?.remove(); };
-        if (!reducedMotion.matches && !paused) {
+        if (!reducedMotion.matches && !isPaused()) {
           const fade = decoded.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: 'ease-out' });
           fade.finished.then(removePrevious, removePrevious);
         } else {
@@ -101,12 +101,13 @@
     updateSeasonControls();
     if (!sceneSettled) {
       sceneSettled = true;
-      startTraffic();
-      scheduleAd();
+      syncActivity();
     }
   }
 
-  let paused = reducedMotion.matches;
+  // An explicit pause survives OS preference changes; an explicit play is temporary.
+  let pausedByUser;
+  const isPaused = () => pausedByUser ?? reducedMotion.matches;
   let index = 0;
   let progress = .12;
   let last = 0;
@@ -118,12 +119,13 @@
   let preloadNext = false;
 
   function syncMotion() {
+    const paused = isPaused();
     const stopped = paused || document.hidden;
     root.classList.toggle('paused', stopped);
     toggle.setAttribute('aria-pressed', String(paused));
     toggle.textContent = paused ? '播放动画' : '暂停动画';
     speedInput.setAttribute('aria-valuetext', speedFactor.toFixed(1) + ' 倍');
-    next.disabled = paused || vehicleLoading || !sceneSettled;
+    next.disabled = stopped || vehicleLoading || !sceneSettled;
   }
 
   function vehicleFilename(model) {
@@ -213,13 +215,9 @@
     if (!vehicle.hidden) wake();
   }
 
-  function startTraffic() {
-    window.requestAnimationFrame(() => selectVehicle(0, .12));
-  }
-
   function step(time) {
     frame = 0;
-    if (paused || document.hidden || vehicle.hidden) return;
+    if (isPaused() || document.hidden || vehicle.hidden) return;
     const delta = last ? Math.min((time - last) / 1000, .05) : 0;
     last = time;
     if (progress < 1) {
@@ -241,7 +239,16 @@
   }
 
   function wake() {
-    if (frame || paused || document.hidden || vehicle.hidden) return;
+    if (frame || !sceneSettled || isPaused() || document.hidden) return;
+    if (vehicle.hidden) {
+      if (vehicleLoading) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        // A pause between scheduling and painting must not fetch a vehicle.
+        if (!isPaused() && !document.hidden && vehicle.hidden && !vehicleLoading) selectVehicle(0, .12);
+      });
+      return;
+    }
     last = 0;
     frame = requestAnimationFrame(step);
   }
@@ -276,7 +283,7 @@
   }
 
   function canRotateAds() {
-    return sceneSettled && !paused && !document.hidden && !hovering &&
+    return sceneSettled && !isPaused() && !document.hidden && !hovering &&
       !pointer && !sign.hasAttribute('aria-busy') && !routeDialog.open && !sign.contains(document.activeElement);
   }
 
@@ -346,19 +353,25 @@
     goTo(pages[(pages.indexOf(screen) + direction + pages.length) % pages.length]);
   }
 
-  toggle.addEventListener('click', () => {
-    paused = !paused;
+  function syncActivity() {
     syncMotion();
-    if (paused) {
+    if (isPaused() || document.hidden) {
       cancelAd();
       stopTraffic();
     } else {
       scheduleAd();
       wake();
     }
+  }
+
+  toggle.addEventListener('click', () => {
+    pausedByUser = !isPaused();
+    syncActivity();
   });
   next.addEventListener('click', () => {
-    if (!paused && !vehicleLoading) selectVehicle((index + 1) % models.length);
+    if (!isPaused() && !document.hidden && !vehicleLoading && sceneSettled) {
+      selectVehicle((index + 1) % models.length);
+    }
   });
   speedInput.addEventListener('input', () => {
     speedFactor = Number(speedInput.value);
@@ -449,26 +462,10 @@
     });
   }
   reducedMotion.addEventListener('change', () => {
-    paused = reducedMotion.matches;
-    syncMotion();
-    if (paused) {
-      cancelAd();
-      stopTraffic();
-    } else {
-      scheduleAd();
-      wake();
-    }
+    if (pausedByUser === false) pausedByUser = undefined;
+    syncActivity();
   });
-  document.addEventListener('visibilitychange', () => {
-    syncMotion();
-    if (document.hidden) {
-      cancelAd();
-      stopTraffic();
-    } else {
-      scheduleAd();
-      wake();
-    }
-  });
+  document.addEventListener('visibilitychange', syncActivity);
   window.addEventListener('resize', fitVehicle, { passive: true });
   mobile.addEventListener('change', () => {
     photoLayer.replaceChildren();
