@@ -25,7 +25,6 @@ const previews = `${previewRules('wide')} @media (max-width: 800px) { ${previewR
 ---
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="樱花站台：记录所见，探索未至之境。"><meta name="theme-color" content="#152b24"><title>樱花站台 · 0101 比特酒馆</title><link rel="canonical" href="https://blog.luckydogs.top/"><link rel="icon" type="image/x-icon" href="/favicon.ico?v=2"><link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2"><link rel="alternate" type="application/rss+xml" title="0101 比特酒馆 · Blog" href="/rss.xml"><meta property="og:type" content="website"><meta property="og:title" content="樱花站台 · 0101 比特酒馆"><meta property="og:description" content="记录所见，探索未至之境。"><meta property="og:url" content="https://blog.luckydogs.top/"><meta property="og:image" content="https://blog.luckydogs.top/assets/forest-station/station.webp">
-    <style is:inline set:html={previews}></style>
     <script define:vars={{ stationImages }}>
       (() => {
         let season = 'spring';
@@ -34,15 +33,30 @@ const previews = `${previewRules('wide')} @media (max-width: 800px) { ${previewR
           if (Object.hasOwn(stationImages, savedSeason)) season = savedSeason;
         } catch {}
         document.documentElement.dataset.stationSeason = season;
-        const preload = document.createElement('link');
-        preload.rel = 'preload';
-        preload.as = 'image';
-        preload.fetchPriority = 'high';
         const mobile = matchMedia('(max-width: 800px)').matches ? '-mobile' : '';
-        preload.href = '/assets/forest-station/' + stationImages[season].replace('{size}', mobile);
-        document.head.append(preload);
+        const webp = stationImages[season].replace('{size}', mobile);
+        function preloadImage(filename, type) {
+          const preload = document.createElement('link');
+          preload.rel = 'preload';
+          preload.as = 'image';
+          preload.type = type;
+          preload.fetchPriority = 'high';
+          preload.href = '/assets/forest-station/' + filename;
+          document.head.append(preload);
+        }
+        preloadImage(webp.replace(/\.webp(?:\?.*)?$/, '-fast-v1.avif'), 'image/avif');
+        window.stationAvifReady = new Promise(resolve => {
+          const probe = new Image();
+          probe.onload = () => resolve(true);
+          probe.onerror = () => {
+            preloadImage(webp, 'image/webp');
+            resolve(false);
+          };
+          probe.src = 'data:image/avif;base64,AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAAD5bWV0YQAAAAAAAAAvaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAFBpY3R1cmVIYW5kbGVyAAAAAA5waXRtAAAAAAABAAAAHmlsb2MAAAAARAAAAQABAAAAAQAAASEAAAAWAAAAKGlpbmYAAAAAAAEAAAAaaW5mZQIAAAAAAQAAYXYwMUNvbG9yAAAAAGppcHJwAAAAS2lwY28AAAAUaXNwZQAAAAAAAAACAAAAAgAAABBwaXhpAAAAAAMICAgAAAAMYXYxQ4EADAAAAAATY29scm5jbHgAAgACAAIAAAAAF2lwbWEAAAAAAAAAAQABBAECgwQAAAAebWRhdAoFGAA2wCAyDRgAAABQAAAAALASmcg=';
+        });
       })();
     </script>
+    <style is:inline set:html={previews}></style>
     <link rel="stylesheet" href="/assets/forest-station/style.css?v=cherry-leaves">
   </head>
 <body><div class="scene" id="scene"><div class="background" aria-hidden="true"><div class="background-photos"></div></div><div class="light" aria-hidden="true"></div><div class="petals" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><header class="header"><nav class="nav" aria-label="主导航"><a href="/blog/">BLOG</a><a href="/dnd/">DND</a></nav></header><main aria-label="樱花站台"><h1 class="sr-only">樱花站台</h1><section class="station-sign" aria-label="站牌与广告" aria-roledescription="轮播" tabindex="0" data-active="stations">
@@ -57,4 +71,4 @@ const previews = `${previewRules('wide')} @media (max-width: 800px) { ${previewR
     )}
   </div>
   <span class="station-status" role="status"></span>
-</div><footer><label class="speed-control" for="speed"><span>车速</span><input id="speed" type="range" min="0.5" max="3" step="0.1" value="1.6" aria-valuetext="1.6 倍"><output id="speed-value" for="speed">1.6×</output></label><button id="next" type="button" disabled>下一辆车</button><button id="motion" type="button" aria-pressed="false">暂停动画</button></footer></div><script is:inline defer src="/assets/forest-station/scene.js?v=motion-preference"></script></body></html>
+</div><footer><label class="speed-control" for="speed"><span>车速</span><input id="speed" type="range" min="0.5" max="3" step="0.1" value="1.6" aria-valuetext="1.6 倍"><output id="speed-value" for="speed">1.6×</output></label><button id="next" type="button" disabled>下一辆车</button><button id="motion" type="button" aria-pressed="false">暂停动画</button></footer></div><script is:inline defer src="/assets/forest-station/scene.js?v=season-fast-v1"></script></body></html>
