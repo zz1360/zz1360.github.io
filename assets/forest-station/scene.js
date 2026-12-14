@@ -40,12 +40,14 @@
       image.fetchPriority = priority;
       image.decoding = 'async';
       image.src = assetRoot + filename;
-      images.set(filename, image.decode().then(() => image, () => {
+      images.set(filename, { image, ready: image.decode().then(() => image, () => {
         images.delete(filename);
         return null;
-      }));
+      }) });
     }
-    return images.get(filename);
+    const entry = images.get(filename);
+    if (priority === 'high') entry.image.fetchPriority = 'high';
+    return entry.ready;
   }
 
   let activeSeason = stationImages.has(page.dataset.stationSeason) ? page.dataset.stationSeason : 'spring';
@@ -54,6 +56,45 @@
   let sceneSettled = false;
   let showingPhoto;
   let pendingSeason = false;
+  let prefetchTimer = 0;
+  let prefetchRunning = false;
+  const warmed = new Set();
+
+  const seasonFile = (season, isMobile) =>
+    stationImages.get(season).replace('{size}', isMobile ? '-mobile' : '');
+  async function prepareSeason(webp, priority) {
+    if (await window.stationAvifReady) {
+      const avif = webp.replace(/\.webp(?:\?.*)?$/, '-fast-v1.avif');
+      const ready = await prepareImage(avif, priority);
+      if (ready) return ready;
+    }
+    return prepareImage(webp, priority);
+  }
+
+  function canPrefetch() {
+    const network = navigator.connection;
+    return showingPhoto && !pendingSeason && !document.hidden &&
+      !network?.saveData && !['slow-2g', '2g', '3g'].includes(network?.effectiveType);
+  }
+
+  function scheduleSeasonPrefetch() {
+    if (prefetchTimer || prefetchRunning || !canPrefetch()) return;
+    prefetchTimer = setTimeout(async () => {
+      prefetchTimer = 0;
+      if (!canPrefetch()) return;
+      const remaining = [...stationImages.keys()].filter(season => season !== activeSeason);
+      const webp = remaining.map(season => seasonFile(season, mobile.matches)).find(file => !warmed.has(file));
+      if (!webp) return;
+      prefetchRunning = true;
+      warmed.add(webp);
+      try {
+        await prepareSeason(webp, 'low');
+      } finally {
+        prefetchRunning = false;
+        scheduleSeasonPrefetch();
+      }
+    }, 1000);
+  }
 
   function updateSeasonControls() {
     for (const choice of choices) {
@@ -65,15 +106,17 @@
   async function loadScene(season) {
     const request = ++sceneRequest;
     desiredSeason = season;
-    pendingSeason = season !== activeSeason;
+    pendingSeason = Boolean(showingPhoto) || season !== activeSeason;
     status.textContent = pendingSeason ? '正在加载场景…' : '';
     updateSeasonControls();
-    const filename = stationImages.get(season).replace('{size}', mobile.matches ? '-mobile' : '');
-    const decoded = await prepareImage(filename, 'high');
+    const filename = seasonFile(season, mobile.matches);
+    const decoded = await prepareSeason(filename, 'high');
     if (request !== sceneRequest) return;
 
     if (decoded) {
+      warmed.add(filename);
       const previous = showingPhoto;
+      const seasonChanged = season !== activeSeason;
       activeSeason = season;
       page.dataset.stationSeason = season;
       if (previous !== decoded) {
@@ -89,7 +132,7 @@
           removePrevious();
         }
       }
-      if (pendingSeason) {
+      if (seasonChanged) {
         try { localStorage.setItem(seasonKey, season); } catch {}
       }
     } else if (pendingSeason) {
@@ -103,6 +146,7 @@
       sceneSettled = true;
       syncActivity();
     }
+    scheduleSeasonPrefetch();
   }
 
   // An explicit pause survives OS preference changes; an explicit play is temporary.
@@ -465,13 +509,13 @@
     if (pausedByUser === false) pausedByUser = undefined;
     syncActivity();
   });
-  document.addEventListener('visibilitychange', syncActivity);
-  window.addEventListener('resize', fitVehicle, { passive: true });
-  mobile.addEventListener('change', () => {
-    photoLayer.replaceChildren();
-    showingPhoto = undefined;
-    loadScene(desiredSeason);
+  document.addEventListener('visibilitychange', () => {
+    syncActivity();
+    scheduleSeasonPrefetch();
   });
+  navigator.connection?.addEventListener('change', scheduleSeasonPrefetch);
+  window.addEventListener('resize', fitVehicle, { passive: true });
+  mobile.addEventListener('change', () => loadScene(desiredSeason));
 
   syncMotion();
   fitVehicle();
