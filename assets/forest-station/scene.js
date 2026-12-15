@@ -9,9 +9,12 @@
   const sign = root.querySelector('.station-sign');
   const routeDialog = root.querySelector('.route-dialog');
   const seasonControl = root.querySelector('.season-control');
-  const choices = seasonControl.querySelectorAll('[data-season-choice]');
+  const seasonOptions = seasonControl.querySelector('.season-options');
+  const choices = seasonOptions.querySelectorAll('[data-season-choice]');
   const stationImages = new Map(Array.from(choices, choice => [choice.dataset.seasonChoice, choice.dataset.stationImage]));
+  const seasonLabel = new Map(Array.from(choices, choice => [choice.dataset.seasonChoice, choice.getAttribute('aria-label')]));
   const status = seasonControl.querySelector('.station-status');
+  const retry = seasonControl.querySelector('[data-season-retry]');
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const mobile = matchMedia('(max-width: 800px)');
   const vehicle = document.querySelector('#vehicle');
@@ -53,9 +56,9 @@
   let activeSeason = stationImages.has(page.dataset.stationSeason) ? page.dataset.stationSeason : 'spring';
   let desiredSeason = activeSeason;
   let sceneRequest = 0;
-  let sceneSettled = false;
   let showingPhoto;
   let pendingSeason = false;
+  let failedSeason;
   let prefetchTimer = 0;
   let prefetchRunning = false;
   const warmed = new Set();
@@ -71,10 +74,14 @@
     return prepareImage(webp, priority);
   }
 
-  function canPrefetch() {
+  function isDataConstrained() {
     const network = navigator.connection;
-    return showingPhoto && !pendingSeason && !document.hidden &&
-      !network?.saveData && !['slow-2g', '2g', '3g'].includes(network?.effectiveType);
+    return Boolean(network?.saveData) || ['slow-2g', '2g', '3g'].includes(network?.effectiveType);
+  }
+
+  function canPrefetch() {
+    return Boolean(showingPhoto) && !pendingSeason && !failedSeason &&
+      !document.hidden && !isDataConstrained();
   }
 
   function scheduleSeasonPrefetch() {
@@ -98,17 +105,31 @@
 
   function updateSeasonControls() {
     for (const choice of choices) {
-      choice.setAttribute('aria-pressed', String(choice.dataset.seasonChoice === activeSeason));
+      const season = choice.dataset.seasonChoice;
+      choice.setAttribute('aria-pressed', String(Boolean(showingPhoto) && season === activeSeason));
+      if (pendingSeason && season === desiredSeason) choice.dataset.loading = 'true';
+      else delete choice.dataset.loading;
     }
-    seasonControl.setAttribute('aria-busy', String(pendingSeason));
+    seasonOptions.setAttribute('aria-busy', String(pendingSeason));
+    if (retry) {
+      // Keep focus on the retry button until the selected season becomes available.
+      if (!failedSeason && !pendingSeason && document.activeElement === retry) {
+        seasonOptions.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
+      }
+      retry.hidden = !failedSeason && !(pendingSeason && document.activeElement === retry);
+      if (pendingSeason) retry.setAttribute('aria-disabled', 'true');
+      else retry.removeAttribute('aria-disabled');
+    }
   }
 
   async function loadScene(season) {
     const request = ++sceneRequest;
     desiredSeason = season;
-    pendingSeason = Boolean(showingPhoto) || season !== activeSeason;
-    status.textContent = pendingSeason ? '正在加载场景…' : '';
+    pendingSeason = true;
+    failedSeason = undefined;
+    status.textContent = '正在加载' + seasonLabel.get(season) + '…';
     updateSeasonControls();
+    syncActivity();
     const filename = seasonFile(season, mobile.matches);
     const decoded = await prepareSeason(filename, 'high');
     if (request !== sceneRequest) return;
@@ -135,23 +156,22 @@
       if (seasonChanged) {
         try { localStorage.setItem(seasonKey, season); } catch {}
       }
-    } else if (pendingSeason) {
-      status.textContent = '场景加载失败，可再次尝试';
+      status.textContent = '';
+    } else {
+      failedSeason = season;
+      status.textContent = seasonLabel.get(season) + '加载失败。';
     }
-    if (decoded || !pendingSeason) status.textContent = '';
     desiredSeason = activeSeason;
     pendingSeason = false;
     updateSeasonControls();
-    if (!sceneSettled) {
-      sceneSettled = true;
-      syncActivity();
-    }
+    syncActivity();
     scheduleSeasonPrefetch();
   }
 
-  // An explicit pause survives OS preference changes; an explicit play is temporary.
+  // An explicit pause survives system changes; playback can override the defaults until the OS motion preference changes.
   let pausedByUser;
-  const isPaused = () => pausedByUser ?? reducedMotion.matches;
+  const isPaused = () => pausedByUser ?? (reducedMotion.matches || isDataConstrained());
+  const canRunTraffic = () => Boolean(showingPhoto) && !pendingSeason && !isPaused() && !document.hidden;
   let index = 0;
   let progress = .12;
   let last = 0;
@@ -164,32 +184,35 @@
 
   function syncMotion() {
     const paused = isPaused();
-    const stopped = paused || document.hidden;
+    const stopped = !canRunTraffic();
     root.classList.toggle('paused', stopped);
-    toggle.setAttribute('aria-pressed', String(paused));
-    toggle.textContent = paused ? '播放动画' : '暂停动画';
+    const label = paused ? '播放动画' : '暂停动画';
+    if (toggle.textContent !== label) toggle.textContent = label;
     speedInput.setAttribute('aria-valuetext', speedFactor.toFixed(1) + ' 倍');
-    next.disabled = stopped || vehicleLoading || !sceneSettled;
+    next.disabled = stopped || vehicleLoading;
   }
 
-  function vehicleFilename(model) {
-    return model.id + '-layered.png';
+  async function prepareVehicleBody(model) {
+    const body = await prepareImage(model.id + '-layered-v1.webp');
+    if (body || !canRunTraffic()) return body;
+    return prepareImage(model.id + '-layered.png');
   }
 
   function prepareVehicle(model) {
-    const filenames = [vehicleFilename(model), 'window-' + model.id + '.svg'];
-    if (model.id === 'bus') filenames.push('bus-glass.svg');
-    return Promise.all(filenames.map(filename => prepareImage(filename)));
+    const body = prepareVehicleBody(model);
+    const mask = prepareImage('window-' + model.id + '.svg');
+    const glass = model.id === 'bus' ? prepareImage('bus-glass.svg') : null;
+    return Promise.all([body, mask, glass]);
   }
 
-  function setupWheel(wheel, model, center) {
+  function setupWheel(wheel, model, center, sourcePath) {
     // The same image supplies both the car body and the cutout rotating tire.
     const [x, y, radius] = center;
     const diameter = radius * 2;
     wheel.style.width = (100 * diameter / model.w) + '%';
     wheel.style.left = (100 * (x - radius) / model.w) + '%';
     wheel.style.top = (100 * (y - radius) / model.h) + '%';
-    wheel.style.backgroundImage = 'url("' + assetRoot + vehicleFilename(model) + '")';
+    wheel.style.backgroundImage = 'url("' + sourcePath + '")';
     wheel.style.backgroundSize = (100 * model.w / diameter) + '% auto';
     wheel.style.backgroundPosition = (100 * (x - radius) / (model.w - diameter)) + '% ' +
       (100 * (y - radius) / (model.h - diameter)) + '%';
@@ -223,10 +246,11 @@
   async function selectVehicle(startIndex, startProgress = 0) {
     vehicleLoading = true;
     syncMotion();
-    for (let attempt = 0; attempt < models.length; attempt++) {
+    for (let attempt = 0; attempt < models.length && canRunTraffic(); attempt++) {
       const candidateIndex = (startIndex + attempt) % models.length;
       const model = models[candidateIndex];
       const [body, mask, glass] = await prepareVehicle(model);
+      if (!canRunTraffic()) break;
       if (!body || !mask || (model.id === 'bus' && !glass)) continue;
 
       index = candidateIndex;
@@ -239,7 +263,7 @@
         picture = body;
       }
       vehicle.classList.toggle('bus', model.id === 'bus');
-      wheels.forEach((wheel, i) => setupWheel(wheel, model, model.centers[i]));
+      wheels.forEach((wheel, i) => setupWheel(wheel, model, model.centers[i], body.currentSrc || body.src));
       progress = startProgress;
       rest = 0;
       preloadNext = false;
@@ -261,7 +285,7 @@
 
   function step(time) {
     frame = 0;
-    if (isPaused() || document.hidden || vehicle.hidden) return;
+    if (!canRunTraffic() || vehicle.hidden) return;
     const delta = last ? Math.min((time - last) / 1000, .05) : 0;
     last = time;
     if (progress < 1) {
@@ -283,13 +307,13 @@
   }
 
   function wake() {
-    if (frame || !sceneSettled || isPaused() || document.hidden) return;
+    if (frame || !canRunTraffic()) return;
     if (vehicle.hidden) {
       if (vehicleLoading) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
         // A pause between scheduling and painting must not fetch a vehicle.
-        if (!isPaused() && !document.hidden && vehicle.hidden && !vehicleLoading) selectVehicle(0, .12);
+        if (canRunTraffic() && vehicle.hidden && !vehicleLoading) selectVehicle(0, .12);
       });
       return;
     }
@@ -327,7 +351,7 @@
   }
 
   function canRotateAds() {
-    return sceneSettled && !isPaused() && !document.hidden && !hovering &&
+    return canRunTraffic() && !hovering &&
       !pointer && !sign.hasAttribute('aria-busy') && !routeDialog.open && !sign.contains(document.activeElement);
   }
 
@@ -399,7 +423,7 @@
 
   function syncActivity() {
     syncMotion();
-    if (isPaused() || document.hidden) {
+    if (!canRunTraffic()) {
       cancelAd();
       stopTraffic();
     } else {
@@ -413,7 +437,7 @@
     syncActivity();
   });
   next.addEventListener('click', () => {
-    if (!isPaused() && !document.hidden && !vehicleLoading && sceneSettled) {
+    if (canRunTraffic() && !vehicleLoading) {
       selectVehicle((index + 1) % models.length);
     }
   });
@@ -471,12 +495,13 @@
     event.stopImmediatePropagation();
   }, true);
   sign.addEventListener('wheel', event => {
+    if (event.ctrlKey || event.metaKey || Math.abs(event.deltaX) <= Math.abs(event.deltaY) ||
+        Math.abs(event.deltaX) <= 3) return;
     event.preventDefault();
     const now = Date.now();
-    const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
-    if (Math.abs(delta) > 3 && now - wheelAt > 450) {
+    if (now - wheelAt > 450) {
       wheelAt = now;
-      moveScreen(delta > 0 ? 1 : -1);
+      moveScreen(event.deltaX > 0 ? 1 : -1);
     }
   }, { passive: false });
   sign.addEventListener('keydown', event => {
@@ -502,9 +527,13 @@
 
   for (const choice of choices) {
     choice.addEventListener('click', () => {
-      if (choice.dataset.seasonChoice !== desiredSeason || !showingPhoto) loadScene(choice.dataset.seasonChoice);
+      const season = choice.dataset.seasonChoice;
+      if (season !== desiredSeason || (!pendingSeason && (!showingPhoto || failedSeason))) loadScene(season);
     });
   }
+  retry?.addEventListener('click', () => {
+    if (!pendingSeason && failedSeason) loadScene(failedSeason);
+  });
   reducedMotion.addEventListener('change', () => {
     if (pausedByUser === false) pausedByUser = undefined;
     syncActivity();
@@ -513,9 +542,12 @@
     syncActivity();
     scheduleSeasonPrefetch();
   });
-  navigator.connection?.addEventListener('change', scheduleSeasonPrefetch);
+  navigator.connection?.addEventListener?.('change', () => {
+    syncActivity();
+    scheduleSeasonPrefetch();
+  });
   window.addEventListener('resize', fitVehicle, { passive: true });
-  mobile.addEventListener('change', () => loadScene(desiredSeason));
+  mobile.addEventListener('change', () => loadScene(failedSeason ?? desiredSeason));
 
   syncMotion();
   fitVehicle();
